@@ -1,0 +1,11 @@
+[
+  {
+    "Name": "Pharmacy",
+    "Projects": [
+      {
+        "Path": "App\\App.csproj",
+        "Action": "Start"
+      }
+    ]
+  }
+]
