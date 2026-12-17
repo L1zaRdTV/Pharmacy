@@ -132,21 +132,21 @@ sealed class Store : IDisposable
                     "Невозможно удалить товар, так как он присутствует в одном или нескольких заказах.");
             if (table == "OrderItems") AdjustStock(row, data, delete);
         }
-        var type = context.Model.GetEntityTypes().Single(x => x.GetTableName() == table).ClrType;
-        var item = id == 0 ? Activator.CreateInstance(type) : context.Find(type, id);
-        Require(item != null, "Запись уже удалена. Обновите страницу.");
-        var entry = context.Entry(item);
-        if (id == 0) context.Add(item);
+        if (id == 0)
+        {
+            var type = context.Model.GetEntityTypes().Single(x => x.GetTableName() == table).ClrType;
+            var entry = context.Add(Activator.CreateInstance(type));
+            foreach (var (name, value) in data)
+                entry.Property(name).CurrentValue = value is DBNull ? null : value;
+            context.SaveChanges();
+        }
         else
         {
-            var version = entry.Property("Ver");
-            Require(((byte[])version.CurrentValue).SequenceEqual((byte[])row["Ver"]),
-                "Запись изменена. Обновите страницу.");
+            using var command = AdminCommands.Modify(e, row, data, delete);
+            command.Connection = connection;
+            command.Transaction = transaction;
+            Require(command.ExecuteNonQuery() == 1, "Запись изменена или удалена. Обновите таблицу.");
         }
-        if (delete) context.Remove(item);
-        else foreach (var (name, value) in data)
-            entry.Property(name).CurrentValue = value is DBNull ? null : value;
-        context.SaveChanges();
         Commit();
     }
     void AdjustStock(DataRow old, Dictionary<string, object> data, bool delete)

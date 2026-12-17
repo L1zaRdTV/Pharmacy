@@ -1,3 +1,4 @@
+using System.Windows.Media;
 using System.Data;
 using System.IO;
 using System.Windows;
@@ -53,19 +54,44 @@ partial class PharmacyWindow
         var grid = GridOf(rows.DefaultView, ["Id", .. e.Columns.Except(["Secret"])]);
         Pager(page, rows.Rows.Count == 50, p => Admin(e, p));
         var actions = Add(new WrapPanel());
+        void RequireSelection(Button button)
+        {
+            button.IsEnabled = grid.SelectedItem is DataRowView;
+            grid.SelectionChanged += (_, _) => button.IsEnabled = grid.SelectedItem is DataRowView;
+        }
         if (role == 3 || e.Table is not ("Users" or "Roles"))
         {
             Button("Добавить", () => Edit(e, null), actions);
-            Button("Изменить", () => Edit(e, Selected(grid)), actions);
+            RequireSelection(Button("Изменить", () => Edit(e, Selected(grid)), actions));
         }
-        if (role == 3) Button("Удалить", async () =>
+        if (role == 3) RequireSelection(Button("Удалить", async () =>
         {
             var row = Selected(grid);
             if (MessageBox.Show($"Удалить запись №{row["Id"]}?", "Подтверждение", MessageBoxButton.YesNo,
                 MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes) return;
-            await Query(db => { db.Save(e, row, new(), delete: true); return true; });
+            if (!await TrySave(e, row, new(), delete: true)) return;
             await Admin(e);
-        }, actions);
+        }, actions));
+    }
+
+    async Task<bool> TrySave(Entity entity, DataRow row, Dictionary<string, object> values,
+        bool personal = false, bool delete = false)
+    {
+        int userId = session.UserId;
+        // Handle failures on the worker before crossing the Task.Run boundary.
+        var error = await Task.Run<Exception>(() =>
+        {
+            try
+            {
+                using var db = new Store(userId);
+                db.Save(entity, row, values, personal, delete);
+                return null;
+            }
+            catch (Exception ex) { return ex; }
+        });
+        if (error == null) return true;
+        App.Report(error);
+        return false;
     }
 
     async Task Edit(Entity e, DataRow row, bool personal = false)
@@ -76,15 +102,7 @@ partial class PharmacyWindow
             var result = new Dictionary<string, DataTable>();
             foreach (var k in fields.Where(f => f.EndsWith("Id")))
             {
-                var table = k switch
-                {
-                    "CategoryId" => "Categories",
-                    "CountryId" => "Countries",
-                    "StatusId" => "Statuses",
-                    _ => k[..^2] + "s"
-                };
-                var label = table switch { "Users" => "Email", "Orders" => "CONVERT(nvarchar(30),Created,120)", _ => "Name" };
-                result[k] = db.Read($"SELECT Id,CONCAT(Id,N' · ',{label}) Caption FROM {table} ORDER BY Id DESC");
+                result[k] = db.Read(AdminCommands.Lookup(k));
             }
             return result;
         });
@@ -128,12 +146,27 @@ partial class PharmacyWindow
             }
             else controls[key] = Add(new TextBox { Text = value, MaxLength = 100 });
         }
+        var warning = Add(new TextBlock { TextWrapping = TextWrapping.Wrap, Foreground = Brushes.Firebrick });
+        void Warn(string message)
+        {
+            warning.Text = message;
+            warning.BringIntoView();
+        }
         Button("Сохранить", async () =>
         {
+            warning.Text = "";
             var data = new Dictionary<string, object>();
             foreach (var (key, control) in controls)
             {
-                if (control is ComboBox box) data[key] = box.SelectedValue ?? throw new Notice("Выберите поле «" + TitleFor(key) + "».");
+                if (control is ComboBox box)
+                {
+                    if (box.SelectedValue is not int selected)
+                    {
+                        Warn("Выберите значение поля «" + TitleFor(key) + "».");
+                        return;
+                    }
+                    data[key] = selected;
+                }
                 else if (control is PasswordBox secret)
                 {
                     var password = secret.Password;
@@ -158,11 +191,11 @@ partial class PharmacyWindow
                             _ => Validate(key, s)
                         };
                     }
-                    catch (Notice ex) { throw new Notice(TitleFor(key) + ". " + ex.Message); }
+                    catch (Notice ex) { Warn(TitleFor(key) + ". " + ex.Message); return; }
                 }
             }
             if (e.Table == "Products") data["Picture"] = string.IsNullOrEmpty(picture) ? DBNull.Value : picture;
-            await Query(db => { db.Save(e, row, data, personal); return true; });
+            if (!await TrySave(e, row, data, personal)) return;
             Page("Изменения сохранены");
             if (!personal) await Admin(e);
             else if (row == null) await Start();

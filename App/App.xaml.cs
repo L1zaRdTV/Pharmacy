@@ -27,8 +27,8 @@ public partial class App : Application
             SqlException { Number: 2627 or 2601 } => "Такая запись уже есть. Проверьте уникальные поля.",
             SqlException { Number: 547 } => "Запись связана с другими данными или значение вне диапазона.",
             SqlException { Number: -2 or 1205 } => "Сервер занят. Обновите данные и проверьте историю перед повтором.",
-            SqlException => "Проверьте запуск SQL Server LocalDB и доступ к PharmacyStudy. Перед повтором проверьте историю.",
-            _ => "Не удалось выполнить действие. Проверьте данные и доступ к файлам."
+            SqlException sql => $"Ошибка SQL Server № {sql.Number}. Проверьте доступ к PharmacyStudy. Перед повтором проверьте данные.",
+            _ => $"Не удалось выполнить действие. Код ошибки — {error.GetType().Name}."
         }, "Аптека • Проверка", MessageBoxButton.OK, MessageBoxImage.Information);
     }
 }
