@@ -56,16 +56,27 @@ public static class Rules
     public static decimal Sale(decimal price, int discount) =>
         Math.Round(price * (100 - discount) / 100, 2, MidpointRounding.AwayFromZero);
 
+    public static string PasswordError(string password)
+    {
+        if (string.IsNullOrEmpty(password)) return "Введите пароль.";
+        if (password.Length is < 8 or > 128) return "Введите от 8 до 128 символов.";
+        if (password.Any(char.IsWhiteSpace)) return "Уберите пробелы из пароля.";
+        if (!password.Any(char.IsLetter)) return "Добавьте хотя бы одну букву.";
+        if (!password.Any(char.IsDigit)) return "Добавьте хотя бы одну цифру.";
+        return string.Empty;
+    }
+
     public static string Hash(string password, byte[] salt = null)
     {
-        Require(password.Length is >= 8 and <= 128 && password.Any(char.IsLetter) && password.Any(char.IsDigit)
-            && !password.Any(char.IsWhiteSpace), "Пароль 8–128 символов, буквы и цифры, без пробелов.");
+        var error = PasswordError(password);
+        Require(error.Length == 0, error);
         salt ??= RandomNumberGenerator.GetBytes(16);
         var hash = Rfc2898DeriveBytes.Pbkdf2(password, salt, 600000, HashAlgorithmName.SHA256, 32);
         return Convert.ToHexString(salt.Concat(hash).ToArray());
     }
 
     public static bool Verify(string password, string stored) =>
+        PasswordError(password).Length == 0 &&
         CryptographicOperations.FixedTimeEquals(Convert.FromHexString(stored),
             Convert.FromHexString(Hash(password, Convert.FromHexString(stored[..32]))));
 }

@@ -97,6 +97,13 @@ partial class PharmacyWindow : Window
         if (body.Parent is ScrollViewer sc) sc.ScrollToTop();
         body.BringIntoView();
     }
+    TextBlock PasswordHint(PasswordBox input)
+    {
+        var hint = Add(new TextBlock { Foreground = Brushes.Firebrick, TextWrapping = TextWrapping.Wrap });
+        input.PasswordChanged += (_, _) => hint.Text = string.Empty;
+        return hint;
+    }
+
     async Task Start()
     {
         nav.Children.Clear(); session.UserId = 0; session.Cart.Clear();
@@ -106,10 +113,19 @@ partial class PharmacyWindow : Window
         Page("Вход в аптеку"); body.MaxWidth = 430;
         Label("Электронная почта или телефон"); var login = Add(new TextBox { MaxLength = 100 });
         Label("Пароль"); var password = Add(new PasswordBox { MaxLength = 128 });
+        var hint = PasswordHint(password);
         Button("Войти", async () =>
         {
             var name = login.Text; var pass = password.Password;
-            session.UserId = await Task.Run(() => Store.Login(name, pass));
+            hint.Text = PasswordError(pass);
+            if (hint.Text.Length > 0) return;
+            var userId = await Task.Run(() => Store.Login(name, pass));
+            if (userId == 0)
+            {
+                hint.Text = "Проверьте логин и пароль.";
+                return;
+            }
+            session.UserId = userId;
             var role = await Query(db => db.Role);
             Button("Каталог", () => Catalog(), nav); Button("Корзина", Cart, nav); Button("Мои заказы", () => History(), nav);
             Button("Профиль", Profile, nav);

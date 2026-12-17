@@ -100,8 +100,7 @@ sealed class Store : IDisposable
         var value = Validate(field, login);
         var account = db.context.Users.AsNoTracking().SingleOrDefault(x =>
             field == "Email" ? x.Email == value : x.Phone == value);
-        Require(account != null && Verify(password, account.Secret), "Проверьте логин и пароль.");
-        return account.Id;
+        return account != null && Verify(password, account.Secret) ? account.Id : 0;
     }
     public DataTable Browse(Entity e, int page)
     {

@@ -27,4 +27,24 @@ public class RuleTests
         Assert.False(Verify("Example124", hash));
         Assert.NotEqual(hash, Hash("Example123"));
     }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("abc1234")]
+    [InlineData("12345678")]
+    [InlineData("abcdefgh")]
+    [InlineData("abc 1234")]
+    public void InvalidPasswordReturnsHint(string password)
+    {
+        Assert.NotEmpty(PasswordError(password));
+        Assert.False(Verify(password, new string('0', 96)));
+    }
+
+    [Fact]
+    public void PasswordLimits()
+    {
+        Assert.Empty(PasswordError("Аптека12"));
+        Assert.Empty(PasswordError(new string('a', 127) + "1"));
+        Assert.NotEmpty(PasswordError(new string('a', 128) + "1"));
+    }
 }

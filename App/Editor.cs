@@ -88,10 +88,11 @@ partial class PharmacyWindow
         if (e.Table == "Roles") Label("Роли 1–3 системные. Дополнительные роли имеют права пользователя.");
         var controls = new Dictionary<string, Control>();
         string picture = "";
+        TextBlock passwordHint = null;
         foreach (var key in fields)
         {
             string value = row == null || key == "Secret" ? "" : row[key].ToString();
-            Label(TitleFor(key) + (key == "Secret" ? (row == null ? " • от 8 символов, буквы и цифры" : " • оставьте пустым для сохранения") : ""));
+            Label(TitleFor(key) + (key == "Secret" ? (row == null ? " • 8–128 символов, буквы и цифры, без пробелов" : " • оставьте пустым для сохранения") : ""));
             if (key == "Picture")
             {
                 picture = value;
@@ -113,7 +114,12 @@ partial class PharmacyWindow
                 else if (key is "RoleId" or "StatusId") box.SelectedValue = 1;
                 controls[key] = box;
             }
-            else if (key == "Secret") controls[key] = Add(new PasswordBox { MaxLength = 128 });
+            else if (key == "Secret")
+            {
+                var input = Add(new PasswordBox { MaxLength = 128 });
+                controls[key] = input;
+                passwordHint = PasswordHint(input);
+            }
             else controls[key] = Add(new TextBox { Text = value, MaxLength = 100 });
         }
         Button("Сохранить", async () =>
@@ -125,7 +131,14 @@ partial class PharmacyWindow
                 else if (control is PasswordBox secret)
                 {
                     var password = secret.Password;
-                    if (row == null || password.Length > 0) data[key] = await Task.Run(() => Hash(password));
+                    if (row != null && password.Length == 0) continue;
+                    passwordHint.Text = PasswordError(password);
+                    if (passwordHint.Text.Length > 0)
+                    {
+                        passwordHint.BringIntoView();
+                        return;
+                    }
+                    data[key] = await Task.Run(() => Hash(password));
                 }
                 else
                 {
