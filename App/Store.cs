@@ -87,9 +87,11 @@ sealed class Store : IDisposable
         {
             using var stream = typeof(Store).Assembly.GetManifestResourceStream("Pharmacy.Schema.sql");
             using var reader = new StreamReader(stream);
-            db.Scalar(reader.ReadToEnd());
+            var script = reader.ReadToEnd();
+            const string marker = "-- PharmacyStudy schema";
+            db.Scalar(script[script.IndexOf(marker, StringComparison.Ordinal)..]);
         }
-        var empty = (int)db.Scalar("SELECT COUNT(*) FROM Users") == 0;
+        var empty = db.Scalar("SELECT TOP 1 Id FROM Users") == null;
         db.Commit();
         return empty;
     }

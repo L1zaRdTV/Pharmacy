@@ -43,7 +43,13 @@ partial class PharmacyWindow
         var (rows, role) = await Query(db => (db.Browse(e, page), db.Role));
         Page("Управление  /  " + e.Caption);
         var menu = Add(new WrapPanel());
-        foreach (var table in Store.Tables) Button(table.Caption, () => Admin(table), menu);
+        foreach (var table in Store.Tables)
+        {
+            var tab = Button(table.Caption, () => Admin(table), menu);
+            if (table == e) continue;
+            tab.Background = BrushOf("Mint");
+            tab.Foreground = BrushOf("Pine");
+        }
         var grid = GridOf(rows.DefaultView, ["Id", .. e.Columns.Except(["Secret"])]);
         Pager(page, rows.Rows.Count == 50, p => Admin(e, p));
         var actions = Add(new WrapPanel());
@@ -83,8 +89,8 @@ partial class PharmacyWindow
             return result;
         });
         Page(personal ? (row == null ? "Создание аккаунта" : "Личный кабинет") : e.Caption);
-        body.MaxWidth = 560;
-        if (personal && row == null) Label("Первый аккаунт получает права администратора. Остальные — права пользователя.");
+        surface.MaxWidth = 620;
+        if (personal && row == null && firstAccount) Label("Первый аккаунт получает права администратора. Остальные — права пользователя.");
         if (e.Table == "Roles") Label("Роли 1–3 системные. Дополнительные роли имеют права пользователя.");
         var controls = new Dictionary<string, Control>();
         string picture = "";
@@ -162,7 +168,7 @@ partial class PharmacyWindow
             else if (row == null) await Start();
             else await Profile();
         });
-        Button("Отмена", () => !personal ? Admin(e) : row == null ? Start() : Catalog());
+        Button("Отмена", () => !personal ? Admin(e) : row == null ? SignIn() : Catalog());
     }
 
     static string ImageRoot => Path.Combine(AppContext.BaseDirectory, "ProductImages");
@@ -195,7 +201,7 @@ partial class PharmacyWindow
             if (!System.Text.RegularExpressions.Regex.IsMatch(relative, @"^ProductImages/[a-f0-9]{32}\.png$")) return null;
             using var input = File.OpenRead(Path.Combine(AppContext.BaseDirectory, relative));
             var photo = new BitmapImage(); photo.BeginInit(); photo.StreamSource = input;
-            photo.CacheOption = BitmapCacheOption.OnLoad; photo.DecodePixelWidth = 64; photo.DecodePixelHeight = 64;
+            photo.CacheOption = BitmapCacheOption.OnLoad; photo.DecodePixelWidth = 240; photo.DecodePixelHeight = 240;
             photo.EndInit(); photo.Freeze(); return photo;
         }
         catch { return null; }
