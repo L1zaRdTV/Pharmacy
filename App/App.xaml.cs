@@ -20,6 +20,7 @@ public partial class App : Application
     }
     internal static void Report(Exception error)
     {
+        if (error is Microsoft.EntityFrameworkCore.DbUpdateException) error = error.GetBaseException();
         MessageBox.Show(error switch
         {
             Notice n => n.Message,

@@ -17,3 +17,6 @@ dotnet run --project App
 dotnet publish App -r win-x64 -c Release --self-contained true -o ../Windows
 ```
 На Linux доступна сборка и тесты Core. Для ручного прогона откройте Docs/Testing.docx на Windows. Приложите собственные снимки Test Explorer и SSMS, результаты проверок и ссылку после публикации исходников. Не используйте реальные контакты пациентов.
+
+## Entity Framework Core 8 и ADO.NET
+В App/PharmacyContext.cs описаны 12 DbSet и 11 связей. В App/Store.cs открывается SqlConnection для (localdb)\MSSQLLocalDB, а UseTransaction подключает EF Core к той же транзакции ADO.NET. Авторизация и проверка ролей используют LINQ. Добавление, изменение и удаление записей, запись заказа и его позиций проходят через SaveChanges. ADO.NET выполняет создание базы, табличные выборки и условное списание остатков. Схему задаёт Schema.sql, миграции EF для запуска не нужны. SSMS подключается к той же PharmacyStudy. Модульная проверка модели и генерации SQL выполняется без запущенного LocalDB.

@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using System.Data;
 using Microsoft.Data.SqlClient;
 using System.IO;
@@ -27,6 +28,7 @@ sealed class Store : IDisposable
         new("Suppliers","Поставщики","Name"),new("Branches","Аптеки","Name"),
         new("Statuses","Статусы","Name"),new("Roles","Роли","Name")];
 
+    readonly PharmacyContext context;
     readonly SqlConnection connection;
     readonly SqlTransaction transaction;
     public int Role { get; }
@@ -39,13 +41,15 @@ sealed class Store : IDisposable
         {
             connection.Open();
             transaction = connection.BeginTransaction(IsolationLevel.Serializable);
+            context = new PharmacyContext(connection);
+            context.Database.UseTransaction(transaction);
             User = user;
-            if (user > 0) Role = Convert.ToInt32(Scalar("SELECT CASE WHEN RoleId>3 THEN 1 ELSE RoleId END FROM Users WHERE Id=@p0", user));
+            if (user > 0) Role = context.Users.Where(x => x.Id == user).Select(x => x.RoleId > 3 ? 1 : x.RoleId).SingleOrDefault();
             Require(user == 0 || Role > 0, "Войдите заново.");
         }
         catch { Dispose(); throw; }
     }
-    public void Dispose() { transaction?.Dispose(); connection.Dispose(); }
+    public void Dispose() { context?.Dispose(); transaction?.Dispose(); connection.Dispose(); }
     public void Commit() => transaction.Commit();
     // SQL identifiers come exclusively from the fixed entity definitions.
     SqlCommand Command(string sql, params object[] values)
@@ -93,9 +97,11 @@ sealed class Store : IDisposable
     {
         var field = login.Contains('@') ? "Email" : "Phone";
         using var db = new Store();
-        var rows = db.Read($"SELECT Id,Secret FROM Users WHERE {field}=@p0", Validate(field, login)).Rows;
-        Require(rows.Count == 1 && Verify(password, (string)rows[0]["Secret"]), "Проверьте логин и пароль.");
-        return (int)rows[0]["Id"];
+        var value = Validate(field, login);
+        var account = db.context.Users.AsNoTracking().SingleOrDefault(x =>
+            field == "Email" ? x.Email == value : x.Phone == value);
+        Require(account != null && Verify(password, account.Secret), "Проверьте логин и пароль.");
+        return account.Id;
     }
     public DataTable Browse(Entity e, int page)
     {
@@ -125,18 +131,21 @@ sealed class Store : IDisposable
                     "Невозможно удалить товар, так как он присутствует в одном или нескольких заказах.");
             if (table == "OrderItems") AdjustStock(row, data, delete);
         }
-        var args = data.Values.ToList();
-        var names = data.Keys.ToArray();
-        var parameters = names.Select((_, i) => "@p" + i).ToArray();
-        if (id == 0)
-            Change($"INSERT {table}({string.Join(",", names)}) VALUES({string.Join(",", parameters)})", args.ToArray());
+        var type = context.Model.GetEntityTypes().Single(x => x.GetTableName() == table).ClrType;
+        var item = id == 0 ? Activator.CreateInstance(type) : context.Find(type, id);
+        Require(item != null, "Запись уже удалена. Обновите страницу.");
+        var entry = context.Entry(item);
+        if (id == 0) context.Add(item);
         else
         {
-            string where = $" WHERE Id=@p{args.Count} AND Ver=@p{args.Count + 1}";
-            args.Add(id); args.Add(row["Ver"]);
-            var set = string.Join(",", names.Zip(parameters, (n, p) => n + "=" + p));
-            Change((delete ? $"DELETE FROM {table}" : $"UPDATE {table} SET {set}") + where, args.ToArray());
+            var version = entry.Property("Ver");
+            Require(((byte[])version.CurrentValue).SequenceEqual((byte[])row["Ver"]),
+                "Запись изменена. Обновите страницу.");
         }
+        if (delete) context.Remove(item);
+        else foreach (var (name, value) in data)
+            entry.Property(name).CurrentValue = value is DBNull ? null : value;
+        context.SaveChanges();
         Commit();
     }
     void AdjustStock(DataRow old, Dictionary<string, object> data, bool delete)
@@ -153,16 +162,19 @@ sealed class Store : IDisposable
     {
         Require(User > 0 && cart.Length is > 0 and <= 50, "Корзина должна содержать от 1 до 50 позиций.");
         if (Scalar("SELECT Id FROM Orders WITH(UPDLOCK,HOLDLOCK) WHERE RequestKey=@p0 AND UserId=@p1", key, User) is int existing) return existing;
-        int order = (int)Scalar("INSERT Orders(UserId,BranchId,RequestKey) OUTPUT INSERTED.Id VALUES(@p0,@p1,@p2)", User, branch, key);
+        var order = new Order { UserId = User, BranchId = branch, RequestKey = key, StatusId = 1 };
+        context.Orders.Add(order);
+        context.SaveChanges();
         foreach (var line in cart.OrderBy(l => l.Id))
         {
             Require(line.Qty is >= 1 and <= 99, "Проверьте количество.");
             Reserve(line.Id, line.Qty);
-            Require((decimal)Scalar("SELECT Price FROM Products WHERE Id=@p0", line.Id) == line.Price,
+            Require(context.Products.Where(x => x.Id == line.Id).Select(x => x.Price).Single() == line.Price,
                 "Цена изменилась. Удалите позицию и добавьте её заново.");
-            Change("INSERT OrderItems(OrderId,ProductId,Qty,Price) VALUES(@p0,@p1,@p2,@p3)", order, line.Id, line.Qty, line.Price);
+            context.OrderItems.Add(new OrderItem { OrderId = order.Id, ProductId = line.Id, Qty = line.Qty, Price = line.Price });
         }
+        context.SaveChanges();
         Commit();
-        return order;
+        return order.Id;
     }
 }
