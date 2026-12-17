@@ -40,3 +40,5 @@ dotnet publish App -r win-x64 -c Release --self-contained true -o ../Windows
 
 ## Entity Framework Core 8 и ADO.NET
 В App/PharmacyContext.cs описаны 12 DbSet и 11 связей. В App/Store.cs открывается SqlConnection для (localdb)\MSSQLLocalDB, а UseTransaction подключает EF Core к той же транзакции ADO.NET. Авторизация и проверка ролей используют LINQ. Добавление, изменение и удаление записей, запись заказа и его позиций проходят через SaveChanges. ADO.NET выполняет создание базы, табличные выборки и условное списание остатков. Схему задаёт Schema.sql, миграции EF для запуска не нужны. SSMS подключается к той же PharmacyStudy. Модульная проверка модели и генерации SQL выполняется без запущенного LocalDB.
+
+Если после сброса фильтров приложение сообщает об отсутствии товаров в PharmacyStudy, выполните [RestoreProducts.sql](RestoreProducts.sql) в SSMS. Он добавляет четыре примера только в пустой каталог и выводит список товаров. Затем нажмите «Сброс».

@@ -244,11 +244,12 @@ partial class PharmacyWindow : Window
     static DataRow Selected(DataGrid grid) => (grid.SelectedItem as DataRowView)?.Row ?? throw new Notice("Выберите строку.");
     async Task Catalog(string search = "", int category = 0, int sort = 0, int page = 0)
     {
+        search = search.Trim();
         string[] orders = ["Name", "Price", "Price DESC", "Stock DESC"];
         var (rows, categories) = await Query(db =>
         {
-            var result = db.Read($@"SELECT Id,Name,Price,OldPrice,Discount,Stock,Picture, (SELECT Name FROM Categories WHERE Id=Products.CategoryId) Category
-                FROM Products WHERE CHARINDEX(@p0,Name)>0 AND (@p1=0 OR CategoryId=@p1)
+            var result = db.Read($@"SELECT Id,Name,Price,OldPrice,Discount,Stock,Picture, (SELECT Name FROM dbo.Categories WHERE Id=Products.CategoryId) Category
+                FROM dbo.Products WHERE (@p0=N'' OR CHARINDEX(@p0,Name)>0) AND (@p1=0 OR CategoryId=@p1)
                 ORDER BY {orders[sort]},Id OFFSET @p2 ROWS FETCH NEXT 31 ROWS ONLY", search, category, page * 30);
             result.Columns.Add("Thumb", typeof(BitmapSource));
             foreach (DataRow r in result.Rows) r["Thumb"] = Photo(r["Picture"].ToString()) ?? (object)DBNull.Value;
@@ -266,7 +267,13 @@ partial class PharmacyWindow : Window
         var order = Add(new ComboBox { ItemsSource = new[] { "По названию", "Сначала дешевле", "Сначала дороже", "По остатку" }, SelectedIndex = sort }, bar);
         Button("Найти", () => Catalog(input.Text.Trim(), (int?)filter.SelectedValue ?? 0, order.SelectedIndex), bar).IsDefault = true;
         Button("Сброс", () => Catalog(), bar);
-        if (rows.Rows.Count == 0) Label("Ничего не найдено. Попробуйте другое название или сбросьте фильтры.");
+        if (rows.Rows.Count == 0)
+        {
+            if (search.Length == 0 && category == 0 && page == 0)
+                Label("В базе PharmacyStudy нет товаров. Добавьте их через раздел «Управление» или выполните RestoreProducts.sql в SSMS.");
+            else
+                Label("Нет совпадений. Измените запрос или нажмите «Сброс».");
+        }
         var cards = Add(new WrapPanel());
         cards.SizeChanged += (_, e) =>
         {
